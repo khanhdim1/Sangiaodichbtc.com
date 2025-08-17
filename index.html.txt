@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8" />
+<title>Crypto Trade Demo</title>
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<style>
+:root { --bg:#000; --panel:#111; --text:#fff; --muted:#888; --grid:#222; }
+body { margin:0; background:var(--bg); color:var(--text); font-family:Arial, Helvetica, sans-serif; }
+
+#top-left, #top-right { position:fixed; top:6px; z-index:10; }
+#top-left { left:10px; } #top-right { right:10px; display:flex; gap:6px; }
+#top-left button, #top-right button { background:#222; color:#fff; border:1px solid #555; padding:6px 10px; border-radius:6px; cursor:pointer; font-size:14px; }
+#top-left button:hover, #top-right button:hover { background:#333; }
+
+header { text-align:center; padding-top:50px; }
+h2 { margin:10px 0 6px; font-weight:700; }
+.wallet-row { margin:0 auto 6px; display:flex; gap:10px; justify-content:center; flex-wrap:wrap; }
+.pill { background:#333; border:1px solid #555; border-radius:999px; padding:6px 12px; font-size:14px; }
+
+.chart-wrap { max-width:980px; margin:10px auto 0; padding:0 10px; position:relative; }
+canvas { background:var(--panel); width:100%; height:auto; border:1px solid #222; border-radius:8px; display:block; }
+
+.panel { text-align:center; padding:10px; }
+.buttons button { margin:8px; padding:10px 18px; border:none; border-radius:6px; cursor:pointer; font-size:16px; }
+.btn-buy { background:#0a5; color:#fff; } .btn-sell{ background:#c22; color:#fff; }
+.timer { margin-top:6px; font-size:18px; color:#0f0; min-height:24px; }
+.dt { color:#ccc; font-size:13px; margin-top:4px; }
+
+#profitMsg { position:fixed; top:50%; left:50%; transform:translate(-50%,-50%); font-size:44px; font-weight:800; pointer-events:none; opacity:0; }
+@keyframes floatUp { 0% { transform:translate(-50%,-50%); opacity:1; } 100% { transform:translate(-50%,-150%); opacity:0; } }
+#profitMsg.animate { animation: floatUp 1.5s ease forwards; }
+
+#history { max-width:980px; margin:12px auto 20px; padding:0 10px; }
+#history .box { border-top:1px solid #222; padding-top:8px; }
+#history ul { list-style:none; padding:0; margin:6px 0 0; font-size:14px; }
+#history li { padding:4px 0; border-bottom:1px dashed #222; }
+.green{ color:#8f8; } .red{ color:#f88; } .cyan{ color:#7ff; }
+
+.axis-label { position:absolute; right:16px; transform:translateY(-50%); background:#000a; padding:2px 6px; border:1px solid #333; border-radius:4px; font-size:12px; color:#ddd; }
+</style>
+</head>
+<body>
+
+<div id="top-left"><button onclick="openSettings()">⚙️ Cài đặt</button></div>
+<div id="top-right"><button onclick="deposit()">💰 Nạp</button><button onclick="withdraw()">💸 Rút</button></div>
+
+<header>
+  <h2>Demo Trade BTC</h2>
+  <div class="wallet-row">
+    <span class="pill">Ví: 10000 USDT</span>
+    <span class="pill">Số dư: <b id="balance">1000</b> USDT</span>
+  </div>
+</header>
+
+<div class="chart-wrap">
+  <canvas id="chart" width="960" height="480"></canvas>
+  <div id="axisMax" class="axis-label" style="top:6%;"></div>
+  <div id="axisMid" class="axis-label" style="top:50%;"></div>
+  <div id="axisMin" class="axis-label" style="top:94%;"></div>
+</div>
+
+<div class="panel">
+  <div>Giá BTC: <span id="price">---</span> USD</div>
+  <div class="buttons">
+    <button class="btn-buy" onclick="enterBet('buy')">MUA</button>
+    <button class="btn-sell" onclick="enterBet('sell')">BÁN</button>
+  </div>
+  <div class="timer" id="timer"></div>
+  <div class="dt"><span id="date"></span> | <span id="time"></span></div>
+</div>
+
+<div id="profitMsg"></div>
+
+<section id="history">
+  <div class="box"><b>Lịch sử giao dịch</b><ul id="historyList"></ul></div>
+</section>
+
+<script>
+/* ===== STATE ===== */
+let balance = 1000;
+let tradeDuration = 5; // 1/5/10/30
+let countdown = 0;
+let currentTrade = null;
+
+/* ===== CANVAS & CANDLES ===== */
+const canvas = document.getElementById('chart');
+const ctx = canvas.getContext('2d');
+let candleWidth = 24;
+let candles = [];
+let maxCandles = Math.floor(canvas.width / candleWidth) - 2;
+
+// Seed nến đầu
+function seedFirstCandle(){ const base=30000+Math.random()*200; candles.push({open:base, high:base+50, low:base-50, close:base+Math.random()*40-20}); }
+seedFirstCandle();
+let tempOpen = candles[candles.length-1].close;
+
+/* ===== CLOCK & PRICE ===== */
+function updateClock(){ const d=new Date(); document.getElementById('date').innerText=d.toLocaleDateString(); document.getElementById('time').innerText=d.toLocaleTimeString(); }
+setInterval(updateClock,1000); updateClock();
+
+function livePriceTick(){ if(!candles.length) return; let price = tempOpen; document.getElementById('price').innerText = price.toFixed(2); }
+setInterval(livePriceTick,200); livePriceTick();
+
+/* ===== MINI TICK (DAO ĐỘNG LIÊN TỤC) ===== */
+function miniTick(){ const delta=(Math.random()-0.5)*20; tempOpen+=delta; const last=candles[candles.length-1]; last.close=tempOpen; last.high=Math.max(last.high,tempOpen); last.low=Math.min(last.low,tempOpen); }
+setInterval(miniTick,200);
+
+/* ===== PUSH CANDLE CHÍNH THỨC ===== */
+function pushCandle(){ const last=candles[candles.length-1]; const open=last.close; const close=open+(Math.random()-0.5)*200; const high=Math.max(open,close)+Math.random()*60; const low=Math.min(open,close)-Math.random()*60; candles.push({open,high,low,close}); if(candles.length>maxCandles) candles.shift(); if(currentTrade && countdown<=0) settleTradeOnCandleClose(candles[candles.length-1]); }
+setInterval(pushCandle, tradeDuration*1000);
+
+/* ===== DRAW ===== */
+function getMinMax(){ const prices=candles.flatMap(c=>[c.open,c.high,c.low,c.close]); let min=Math.min(...prices), max=Math.max(...prices); if(min===max){min-=10; max+=10;} const pad=(max-min)*0.08+10; return {min:min-pad,max:max+pad}; }
+function yFromPrice(p){ const {min,max}=getMinMax(); return canvas.height-((p-min)/(max-min))*canvas.height; }
+function drawGrid(){ const w=canvas.width,h=canvas.height; ctx.strokeStyle='#222'; ctx.beginPath(); for(let i=0;i<=10;i++){ const y=h/10*i; ctx.moveTo(0,y); ctx.lineTo(w,y); } ctx.stroke(); }
+function drawCandles(){ for(let i=0;i<candles.length;i++){ const x=i*candleWidth+candleWidth; const c=candles[i]; const yO=yFromPrice(c.open), yC=yFromPrice(c.close), yH=yFromPrice(c.high), yL=yFromPrice(c.low); ctx.strokeStyle='#ddd'; ctx.beginPath(); ctx.moveTo(x,yH); ctx.lineTo(x,yL); ctx.stroke(); const up=c.close>=c.open; ctx.fillStyle=up?'lime':'red'; ctx.fillRect(x-(candleWidth*0.6)/2,Math.min(yO,yC),candleWidth*0.6,Math.max(2,Math.abs(yO-yC))); } }
+function movingAverage(period){ const out=new Array(candles.length).fill(null); for(let i=period-1;i<candles.length;i++){ let sum=0; for(let j=0;j<period;j++) sum+=candles[i-j].close; out[i]=sum/period; } return out; }
+function drawMA(series,color){ ctx.strokeStyle=color; ctx.lineWidth=1.5; ctx.beginPath(); for(let i=0;i<series.length;i++){ if(series[i]==null) continue; const x=i*candleWidth+candleWidth; const y=yFromPrice(series[i]); if(i===0 || series[i-1]==null) ctx.moveTo(x,y); else ctx.lineTo(x,y); } ctx.stroke(); }
+function drawTradeLine(){ if(!currentTrade) return; ctx.strokeStyle=currentTrade.type==='buy'?'lime':'red'; ctx.setLineDash([6,6]); ctx.beginPath(); ctx.moveTo(0,yFromPrice(currentTrade.openPrice)); ctx.lineTo(canvas.width,yFromPrice(currentTrade.openPrice)); ctx.stroke(); ctx.setLineDash([]); }
+function updateAxisLabels(){ const {min,max}=getMinMax(); const mid=(min+max)/2; document.getElementById('axisMax').innerText=max.toFixed(2); document.getElementById('axisMid').innerText=mid.toFixed(2); document.getElementById('axisMin').innerText=min.toFixed(2); }
+function render(){ ctx.clearRect(0,0,canvas.width,canvas.height); drawGrid(); drawCandles(); drawMA(movingAverage(5),'yellow'); drawMA(movingAverage(10),'cyan'); drawTradeLine(); updateAxisLabels(); requestAnimationFrame(render); }
+requestAnimationFrame(render);
+
+/* ===== TRADING ===== */
+function enterBet(type){ const amt=parseFloat(prompt("Nhập số USDT đặt cược:","100")); if(isNaN(amt)||amt<=0) return alert("Số tiền không hợp lệ!"); if(amt>balance) return alert("Không đủ số dư!"); placeTrade(type,amt); }
+function placeTrade(type,amount){ if(currentTrade) return alert("Đang có lệnh chạy!"); currentTrade={type,amount,openPrice:tempOpen}; countdown=tradeDuration; updateTimerLabel(); }
+setInterval(()=>{ if(currentTrade && countdown>0){ countdown--; updateTimerLabel(); if(countdown===0){ settleTradeOnCandleClose(candles[candles.length-1]); } } },1000);
+function updateTimerLabel(){ document.getElementById('timer').innerText=countdown>0?`⏳ ${countdown}s`:''; }
+function settleTradeOnCandleClose(c){ let profit=0; if(currentTrade.type==='buy' && c.close>currentTrade.openPrice) profit=currentTrade.amount; if(currentTrade.type==='sell' && c.close<currentTrade.openPrice) profit=currentTrade.amount; if(profit===0) profit=-currentTrade.amount; balance+=profit; document.getElementById('balance').innerText=balance; showPL(profit); addHistory(currentTrade.type,profit>0?'win':'lose',profit,balance); currentTrade=null; countdown=0; updateTimerLabel(); }
+
+/* ===== UI HELPERS ===== */
+function showPL(amount){ const msg=document.getElementById('profitMsg'); msg.textContent=(amount>0?'+':'')+amount+' USDT'; msg.style.color=amount>0?'lime':'red'; msg.classList.remove('animate'); void msg.offsetWidth; msg.classList.add('animate'); }
+function addHistory(orderType,result,amountChange,newBalance){ const li=document.createElement('li'); const now=new Date(); const timeStr=now.toLocaleDateString()+' '+now.toLocaleTimeString(); li.innerHTML=`[${timeStr}] <span class="${orderType==='buy'?'green':'cyan'}">${orderType.toUpperCase()}</span> - ${result==='win'?'<span class="green">+':'<span class="red">-'} ${Math.abs(amountChange)} USDT</span> | Số dư: ${newBalance} USDT`; document.getElementById('historyList').prepend(li); }
+
+/* ===== TOP BUTTONS ===== */
+function deposit(){ const v=parseFloat(prompt('Nhập số USDT muốn nạp:','100')); if(!isNaN(v)&&v>0){ balance+=v; document.getElementById('balance').innerText=balance; alert('✅ Nạp thành công!'); } }
+function withdraw(){ const v=parseFloat(prompt('Nhập số USDT muốn rút:','100')); if(isNaN(v)||v<=0) return; if(v>balance){ alert('❌ Số dư không đủ!'); return; } balance-=v; document.getElementById('balance').innerText=balance; alert('✅ Rút thành công!'); }
+function openSettings(){ const choice=prompt(`Cài đặt:\n1=1s\n5=5s\n10=10s\n30=30s\nr=Reset số dư về 1000 USDT\n(đang: ${tradeDuration}s)`,''); if(choice===null) return; if(choice==='r'){ balance=1000; document.getElementById('balance').innerText=balance; alert('🔄 Reset số dư về 1000 USDT'); return; } const t=parseInt(choice); if([1,5,10,30].includes(t)){ tradeDuration=t; alert(`⏱ Đặt thời gian lệnh = ${t}s`); } }
+</script>
+
+</body>
+</html>
