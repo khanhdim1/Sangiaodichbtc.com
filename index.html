@@ -46,10 +46,10 @@ canvas { background:var(--panel); width:100%; height:auto; border:1px solid #222
 <div id="top-right"><button onclick="deposit()">💰 Nạp</button><button onclick="withdraw()">💸 Rút</button></div>
 
 <header>
-  <h2>Demo Trade BTC</h2>
+  <h2>Trade BTC</h2>
   <div class="wallet-row">
-    <span class="pill">Ví: 10000 USDT</span>
-    <span class="pill">Số dư: <b id="balance">1000</b> USDT</span>
+    <span class="pill">Ví: 500 USDT</span>
+    <span class="pill">Số dư: <b id="balance">100</b> USDT</span>
   </div>
 </header>
 
@@ -78,7 +78,7 @@ canvas { background:var(--panel); width:100%; height:auto; border:1px solid #222
 
 <script>
 /* ===== STATE ===== */
-let balance = 1000;
+let balance = 100;
 let tradeDuration = 5; // 1/5/10/30
 let countdown = 0;
 let currentTrade = null;
